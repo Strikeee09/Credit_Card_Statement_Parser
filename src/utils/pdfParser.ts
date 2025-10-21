@@ -1,8 +1,9 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import type { ParsedData } from '@/components/ParsedResults';
 
-// Configure PDF.js worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+// Configure PDF.js worker (bundled to avoid CORS/version issues)
+import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
+pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
 // Patterns for different credit card issuers and data extraction
 const patterns = {
