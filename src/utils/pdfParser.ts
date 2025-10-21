@@ -6,6 +6,7 @@ import workerSrc from 'pdfjs-dist/build/pdf.worker.mjs?url';
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerSrc;
 
 // Patterns for different credit card issuers and data extraction
+const monthName = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)';
 const patterns = {
   issuers: [
     { name: 'American Express', regex: /american\s*express|amex/i },
@@ -15,10 +16,25 @@ const patterns = {
     { name: 'Chase', regex: /chase/i },
   ],
   cardNumber: /(?:card|account)(?:\s*number)?[:\s]*(?:x+|\*+)?(\d{4})/i,
-  billingCycle: /(?:billing\s*period|statement\s*period|cycle)[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})\s*(?:to|-)\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i,
-  paymentDue: /(?:payment\s*due|due\s*date)[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i,
+  // Date ranges like 01/01/2025 - 01/31/2025
+  billingCycle: /(?:billing\s*period|statement\s*period|cycle)[:\s]*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:to|\-)\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i,
+  // Date ranges like Jun 01, 2025 - Jun 30, 2025
+  billingCycleAlt1: new RegExp(`(?:billing\\s*period|statement\\s*period|cycle)[:\\s]*(${monthName}\\s+\\d{1,2},\\s*\\d{4})\\s*(?:to|-)\\s*(${monthName}\\s+\\d{1,2},\\s*\\d{4})`, 'i'),
+  // Date ranges like 01 Sep 2025 - 30 Sep 2025
+  billingCycleAlt2: new RegExp(`(?:billing\\s*period|statement\\s*period|cycle)[:\\s]*(\\d{1,2}\\s+${monthName}\\s+\\d{4})\\s*(?:to|-)\\s*(\\d{1,2}\\s+${monthName}\\s+\\d{4})`, 'i'),
+  
+  // Payment due dates in multiple formats
+  paymentDue: /(?:payment\s*due|due\s*date|payment\s*due\s*date)[:\s]*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i,
+  paymentDueAlt1: new RegExp(`(?:payment\\s*due|due\\s*date|payment\\s*due\\s*date)[:\\s]*(${monthName}\\s+\\d{1,2},\\s*\\d{4})`, 'i'),
+  paymentDueAlt2: new RegExp(`(?:payment\\s*due|due\\s*date|payment\\s*due\\s*date)[:\\s]*(\\d{1,2}\\s+${monthName}\\s+\\d{4})`, 'i'),
+  
+  // Balances with optional currency labels (e.g., INR, USD)
   totalBalance: /(?:total\s*balance|new\s*balance|balance\s*due|amount\s*due)[:\s]*\$?([0-9,]+\.?\d{0,2})/i,
-  transactions: /(\d{1,2}\/\d{1,2})\s+(.+?)\s+\$?([0-9,]+\.\d{2})/g,
+  totalBalanceCurrency: /(?:total\s*balance|new\s*balance|balance\s*due|amount\s*due)[:\s]*(?:([A-Z]{2,5}|INR|USD|AED|Rs\.?|CAD|EUR)\s*)?\$?([0-9,]+\.?\d{0,2})/i,
+  
+  // Transactions in MM/DD or Month DD formats
+  transactions: /(\d{1,2}[\/\-]\d{1,2})\s+(.+?)\s+\$?([0-9,]+\.\d{2})/g,
+  transactionsAlt: new RegExp(`(${monthName}\\s+\\d{1,2}(?:,\\s*\\d{4})?)\\s+(.+?)\\s+\\$?([0-9,]+\\.\\d{2})`, 'gi'),
 };
 
 export async function parsePDF(file: File): Promise<ParsedData> {
@@ -50,6 +66,16 @@ export async function parsePDF(file: File): Promise<ParsedData> {
         break;
       }
     }
+    // Fallback: try to extract issuer name from common labels or header
+    if (!parsedData.issuer) {
+      const issuerLabelMatch = fullText.match(/(?:Card Issuer|Issuer)[:\s-]+([A-Za-z][A-Za-z0-9 &.-]+)/i);
+      const bankHeaderMatch = fullText.match(/([A-Z][A-Za-z &.-]+Bank)/);
+      if (issuerLabelMatch) {
+        parsedData.issuer = issuerLabelMatch[1].trim();
+      } else if (bankHeaderMatch) {
+        parsedData.issuer = bankHeaderMatch[1].trim();
+      }
+    }
 
     // Extract card last 4 digits
     const cardMatch = fullText.match(patterns.cardNumber);
@@ -61,18 +87,32 @@ export async function parsePDF(file: File): Promise<ParsedData> {
     const billingMatch = fullText.match(patterns.billingCycle);
     if (billingMatch) {
       parsedData.billingCycle = `${billingMatch[1]} - ${billingMatch[2]}`;
+    } else {
+      const alt1 = fullText.match(patterns.billingCycleAlt1);
+      const alt2 = fullText.match(patterns.billingCycleAlt2);
+      if (alt1) {
+        parsedData.billingCycle = `${alt1[1]} - ${alt1[2]}`;
+      } else if (alt2) {
+        parsedData.billingCycle = `${alt2[1]} - ${alt2[2]}`;
+      }
     }
 
     // Extract payment due date
-    const dueMatch = fullText.match(patterns.paymentDue);
+    const dueMatch = fullText.match(patterns.paymentDue) || fullText.match(patterns.paymentDueAlt1) || fullText.match(patterns.paymentDueAlt2);
     if (dueMatch) {
       parsedData.paymentDueDate = dueMatch[1];
     }
 
     // Extract total balance
-    const balanceMatch = fullText.match(patterns.totalBalance);
+    const balanceMatch = fullText.match(patterns.totalBalanceCurrency) || fullText.match(patterns.totalBalance);
     if (balanceMatch) {
-      parsedData.totalBalance = `$${balanceMatch[1]}`;
+      if (balanceMatch.length === 3) {
+        const currency = balanceMatch[1]?.toString().toUpperCase().replace(/\.$/, '');
+        const amount = balanceMatch[2];
+        parsedData.totalBalance = `${currency ? currency + ' ' : '$'}${amount}`;
+      } else {
+        parsedData.totalBalance = `$${balanceMatch[1]}`;
+      }
     }
 
     // Extract transactions
@@ -80,6 +120,16 @@ export async function parsePDF(file: File): Promise<ParsedData> {
     const transactionMatches = fullText.matchAll(patterns.transactions);
     
     for (const match of transactionMatches) {
+      transactions.push({
+        date: match[1],
+        description: match[2].trim(),
+        amount: `$${match[3]}`,
+      });
+    }
+
+    // Also support Month-name formats
+    const transactionMatchesAlt = fullText.matchAll(patterns.transactionsAlt);
+    for (const match of transactionMatchesAlt) {
       transactions.push({
         date: match[1],
         description: match[2].trim(),
