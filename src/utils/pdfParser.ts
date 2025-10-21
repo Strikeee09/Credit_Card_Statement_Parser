@@ -15,9 +15,9 @@ const patterns = {
     { name: 'Discover', regex: /discover/i },
     { name: 'Chase', regex: /chase/i },
   ],
-  // Match card numbers in various formats:
-  // Card ending in 1234, Card No. xxxx1234, Account: ****1234, etc.
-  cardNumber: /(?:card|account)(?:\s*(?:no\.?|number|#))?[:\s]*(?:ending\s*in\s*|last\s*4\s*digits?\s*)?(?:x{4,}|\*{4,}|\d{4}[\s-]*\d{4}[\s-]*\d{4}[\s-])?(\d{4})(?!\d)/i,
+  // Match card numbers in various formats with flexible whitespace and masking:
+  // "Account Number   XXXX-XXXX-XXXX-1234" or "Account: **** 1234" or "Card ending in 1234"
+  cardNumber: /(?:card|account)(?:\s*(?:no\.?|number|#))?\s*[:\s]*(?:ending\s*in\s*|last\s*4\s*digits?\s*)?(?:[X*x]{4}[\s-]*){0,3}[X*x]{0,4}[\s-]*(\d{4})(?!\d)/i,
   // Date ranges like 01/01/2025 - 01/31/2025
   billingCycle: /(?:billing\s*period|statement\s*period|cycle)[:\s]*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:to|\-)\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i,
   // Date ranges like Jun 01, 2025 - Jun 30, 2025
@@ -79,10 +79,18 @@ export async function parsePDF(file: File): Promise<ParsedData> {
       }
     }
 
-    // Extract card last 4 digits
-    const cardMatch = fullText.match(patterns.cardNumber);
+    // Extract card last 4 digits with multiple attempts
+    let cardMatch = fullText.match(patterns.cardNumber);
+    
+    // Fallback: try to find any 4-digit number after common card/account labels
+    if (!cardMatch) {
+      const fallbackPattern = /(?:card|account|ending\s*in|last\s*4)[^\d]{0,50}?(\d{4})(?!\d)/i;
+      cardMatch = fullText.match(fallbackPattern);
+    }
+    
     if (cardMatch) {
       parsedData.cardLast4 = cardMatch[1];
+      console.log('Card last 4 digits detected:', cardMatch[1]);
     }
 
     // Extract billing cycle
