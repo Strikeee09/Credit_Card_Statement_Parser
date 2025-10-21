@@ -15,7 +15,9 @@ const patterns = {
     { name: 'Discover', regex: /discover/i },
     { name: 'Chase', regex: /chase/i },
   ],
-  cardNumber: /(?:card|account)(?:\s*number)?[:\s]*(?:x+|\*+)?(\d{4})/i,
+  // Match card numbers in various formats:
+  // Card ending in 1234, Card No. xxxx1234, Account: ****1234, etc.
+  cardNumber: /(?:card|account)(?:\s*(?:no\.?|number|#))?[:\s]*(?:ending\s*in\s*|last\s*4\s*digits?\s*)?(?:x{4,}|\*{4,}|\d{4}[\s-]*\d{4}[\s-]*\d{4}[\s-])?(\d{4})(?!\d)/i,
   // Date ranges like 01/01/2025 - 01/31/2025
   billingCycle: /(?:billing\s*period|statement\s*period|cycle)[:\s]*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})\s*(?:to|\-)\s*(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/i,
   // Date ranges like Jun 01, 2025 - Jun 30, 2025
