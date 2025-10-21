@@ -33,44 +33,72 @@ export const ParsedResults = ({ data, fileName }: ParsedResultsProps) => {
       label: "Card Issuer",
       value: data.issuer || "Not detected",
       color: "text-primary",
+      detected: !!data.issuer,
     },
     {
       icon: Hash,
       label: "Card Last 4 Digits",
       value: data.cardLast4 || "Not detected",
       color: "text-secondary",
+      detected: !!data.cardLast4,
     },
     {
       icon: Calendar,
       label: "Billing Cycle",
       value: data.billingCycle || "Not detected",
       color: "text-primary",
+      detected: !!data.billingCycle,
     },
     {
       icon: Calendar,
       label: "Payment Due Date",
       value: data.paymentDueDate || "Not detected",
       color: "text-destructive",
+      detected: !!data.paymentDueDate,
     },
     {
       icon: DollarSign,
       label: "Total Balance",
       value: data.totalBalance || "Not detected",
       color: "text-secondary",
+      detected: !!data.totalBalance,
     },
   ];
+
+  const detectedCount = dataPoints.filter(p => p.detected).length;
+  const totalFields = dataPoints.length;
+  const completionRate = Math.round((detectedCount / totalFields) * 100);
+  const hasTransactions = data.transactions && data.transactions.length > 0;
+  
+  const getStatusVariant = () => {
+    if (completionRate === 100 && hasTransactions) return "default";
+    if (completionRate >= 60) return "secondary";
+    return "outline";
+  };
+  
+  const getStatusText = () => {
+    if (completionRate === 100 && hasTransactions) return "Complete Analysis";
+    if (completionRate >= 60) return "Partial Analysis";
+    return "Limited Data";
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-bold text-foreground">Parsed Results</h2>
-          <p className="text-muted-foreground mt-1">From: {fileName}</p>
-        </div>
-        <Badge variant="secondary" className="px-4 py-2">
+      <div>
+        <h2 className="text-2xl font-bold text-foreground">Parsed Results</h2>
+        <p className="text-muted-foreground mt-1">From: {fileName}</p>
+      </div>
+      <div className="text-right">
+        <Badge variant={getStatusVariant()} className="px-4 py-2 mb-2">
           <TrendingUp className="w-4 h-4 mr-2" />
-          Analysis Complete
+          {getStatusText()}
         </Badge>
+        <p className="text-sm text-muted-foreground">
+          {detectedCount}/{totalFields} fields detected ({completionRate}%)
+          {hasTransactions && ` • ${data.transactions?.length} transactions`}
+        </p>
+      </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
